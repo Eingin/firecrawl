@@ -50,6 +50,9 @@ services:
     # uncomment the build: statement and comment out the image: statement
     # image: ghcr.io/mendableai/playwright-service:latest
     build: apps/playwright-service-ts
+    init: true
+    tty: true
+    stdin_open: true
     environment:
       PORT: 3000
       PROXY_SERVER: ${PROXY_SERVER}

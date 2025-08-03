@@ -8,11 +8,18 @@ import {
   Page,
 } from "patchright";
 import dotenv from "dotenv";
-import UserAgent from "user-agents";
 import { getError } from "./helpers/get_error";
 import { adBlocker } from "./services/adBlocker";
 
 dotenv.config();
+
+// Force output to flush immediately
+process.stdout.setEncoding('utf8');
+process.stderr.setEncoding('utf8');
+
+console.log('🚀 Starting Playwright Scraper API...');
+console.log('Environment:', process.env.NODE_ENV || 'development');
+console.log('Docker mode:', process.env.DOCKER || 'false');
 
 const app = express();
 const port = process.env.PORT || 3003;
@@ -26,7 +33,6 @@ const PROXY_SERVER = process.env.PROXY_SERVER || null;
 const PROXY_USERNAME = process.env.PROXY_USERNAME || null;
 const PROXY_PASSWORD = process.env.PROXY_PASSWORD || null;
 
-
 interface UrlModel {
   url: string;
   wait_after_load?: number;
@@ -38,16 +44,34 @@ interface UrlModel {
 let context: BrowserContext;
 
 const initializeBrowser = async () => {
-  // Initialize the AdBlocker service first
-  await adBlocker.initialize();
-  const status = adBlocker.getStatus();
-  console.log(`AdBlocker status: ${status.initialized ? 'ready' : 'fallback'} with ${status.rulesCount} rules`);
+  try {
+    console.log('📡 Initializing AdBlocker...');
+    await adBlocker.initialize();
+    const status = adBlocker.getStatus();
+    console.log(
+      `AdBlocker status: ${status.initialized ? "ready" : "fallback"} with ${status.rulesCount} rules`,
+    );
 
-  context = await chromium.launchPersistentContext("./user-data", {
-    channel: "chrome",
-    headless: false,
-    viewport: null,
-  });
+    console.log('🌐 Launching browser context...');
+    context = await chromium.launchPersistentContext("./user-data", {
+      channel: "chromium",
+      headless: false,
+      viewport: null,
+      args: [
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-accelerated-2d-canvas',
+        '--no-first-run',
+        '--no-zygote',
+        '--disable-gpu'
+      ],
+    });
+    console.log('✅ Browser context launched successfully');
+  } catch (error) {
+    console.error('❌ Error during browser initialization:', error);
+    throw error;
+  }
 
   if (BLOCK_MEDIA) {
     await context.route(
@@ -58,7 +82,6 @@ const initializeBrowser = async () => {
     );
   }
 
-  // Intercept all requests to avoid loading ads using AdGuard filter
   await context.route("**/*", (route: Route, request: PlaywrightRequest) => {
     const requestUrl = request.url();
     const sourceUrl = request.frame().url();
@@ -252,9 +275,16 @@ app.post("/scrape", async (req: Request, res: Response) => {
 });
 
 app.listen(port, () => {
-  initializeBrowser().then(() => {
-    console.log(`Server is running on port ${port}`);
-  });
+  console.log(`🌐 Server started on port ${port}`);
+  console.log('🔄 Initializing browser...');
+  initializeBrowser()
+    .then(() => {
+      console.log(`✅ Server is ready and running on port ${port}`);
+    })
+    .catch((error) => {
+      console.error('❌ Failed to initialize browser:', error);
+      process.exit(1);
+    });
 });
 
 process.on("SIGINT", () => {
